@@ -1,4 +1,4 @@
--- RGD Sprint: interfaz y funciones independientes para Randomly Generated Droids.
+-- RGD Sprint v1.1: interfaz y funciones independientes para Randomly Generated Droids.
 -- Ejecutar de nuevo para cerrar. Las acciones locales dependen de la validacion del servidor.
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -14,7 +14,7 @@ end
 local state = {
     auto = false, circuits = false, buttons = false, loot = false,
     anchor = false, immune = false, speed = 32, jump = 70,
-    running = true, connections = {}, hitbox = 8,
+    running = true, connections = {}, hitbox = 5, buttonTimes = {},
 }
 
 local function notify(message)
@@ -38,10 +38,16 @@ local function roomParts()
 end
 
 local function eachCircuit(callback)
-    for _, item in ipairs(workspace:GetDescendants()) do
-        if item:IsA("BasePart")
-            and (item.Name == "Circuit" or item.Name == "BigCircuit") then
-            callback(item)
+    local room = workspace:FindFirstChild("Room")
+    for _, parent in ipairs({workspace, room}) do
+        if parent then
+            local items = parent == workspace and parent:GetChildren() or parent:GetDescendants()
+            for _, item in ipairs(items) do
+                if item:IsA("BasePart")
+                    and (item.Name == "Circuit" or item.Name == "BigCircuit") then
+                    callback(item)
+                end
+            end
         end
     end
 end
@@ -64,9 +70,13 @@ end
 local function killDroids()
     local _, enemies = roomParts()
     if not enemies then return end
-    for _, item in ipairs(enemies:GetDescendants()) do
-        if item:IsA("Humanoid") then
-            pcall(function() item.Health = 0 end)
+    local count = 0
+    for _, model in ipairs(enemies:GetChildren()) do
+        local humanoid = model:FindFirstChildOfClass("Humanoid")
+        if humanoid and humanoid.Health > 0 then
+            pcall(function() humanoid.Health = 0 end)
+            count = count + 1
+            if count >= 20 then break end
         end
     end
 end
@@ -96,6 +106,10 @@ end
 local function pressButtons()
     local room = workspace:FindFirstChild("Room")
     if not room then return end
+    if state.currentRoom ~= room then
+        state.currentRoom = room
+        state.buttonTimes = {}
+    end
     if type(fireclickdetector) ~= "function" then
         if not state.clickWarning then
             state.clickWarning = true
@@ -106,7 +120,11 @@ local function pressButtons()
     end
     for _, item in ipairs(room:GetDescendants()) do
         if item:IsA("ClickDetector") and item.Parent.Name == "Button" then
-            pcall(fireclickdetector, item)
+            local now = os.clock()
+            if now - (state.buttonTimes[item] or -math.huge) > 8 then
+                state.buttonTimes[item] = now
+                pcall(fireclickdetector, item)
+            end
         end
     end
 end
@@ -114,14 +132,20 @@ end
 local function bringTools()
     local character, root = characterParts()
     if not root then return end
-    for _, item in ipairs(workspace:GetDescendants()) do
-        if item:IsA("Tool") and not item:IsDescendantOf(character) then
-            local handle = item:FindFirstChild("Handle")
-            if handle and handle:IsA("BasePart") then
-                pcall(function()
-                    handle.CanCollide = false
-                    handle.CFrame = root.CFrame
-                end)
+    local room = workspace:FindFirstChild("Room")
+    for _, parent in ipairs({workspace, room}) do
+        if parent then
+            local items = parent == workspace and parent:GetChildren() or parent:GetDescendants()
+            for _, item in ipairs(items) do
+                if item:IsA("Tool") and not item:IsDescendantOf(character) then
+                    local handle = item:FindFirstChild("Handle")
+                    if handle and handle:IsA("BasePart") then
+                        pcall(function()
+                            handle.CanCollide = false
+                            handle.CFrame = root.CFrame
+                        end)
+                    end
+                end
             end
         end
     end
@@ -285,8 +309,8 @@ section("DROIDES Y PUZLES")
 button("Eliminar droides (local)", killDroids)
 button("Desanclar droides", function() setAnchored(false) end)
 button("Agrandar cabezas", setHitboxes)
-button("Cambiar tamaño de hitbox: 8 / 16", function()
-    state.hitbox = state.hitbox == 8 and 16 or 8
+button("Cambiar tamaño de hitbox: 5 / 8", function()
+    state.hitbox = state.hitbox == 5 and 8 or 5
     setHitboxes()
 end)
 for number, color in ipairs({"rojo", "azul", "verde"}) do
@@ -365,7 +389,7 @@ task.spawn(function()
                 pcall(changeTerrain, name, "safe")
             end
         end
-        task.wait(0.65)
+        task.wait(2)
     end
 end)
 
